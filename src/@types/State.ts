@@ -3,4 +3,5 @@ export interface State {
   currentValue?: string | null;
   operation?: "+" | "-" | "×" | "÷";
   overwrite?: boolean;
+  error?: string;
 }

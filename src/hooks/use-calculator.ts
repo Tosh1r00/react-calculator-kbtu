@@ -9,76 +9,103 @@ const initialValue: State = {
   previousValue: "0",
 };
 
-function reducer(state: State, { type, payload }: Action) {
+const divisionByZeroState: State = {
+  ...initialValue,
+  error: "Cannot divide by zero",
+};
+
+function addDigitToState(state: State, digit: string | undefined): State {
+  if (digit === "0" && state.previousValue === "0") {
+    return state;
+  }
+
+  if (digit === ".") {
+    return state.previousValue?.includes(".")
+      ? state
+      : {
+          ...state,
+          overwrite: false,
+          previousValue: `${state.previousValue}${digit}`,
+        };
+  }
+
+  if (state.overwrite || state.previousValue === "0") {
+    return {
+      ...state,
+      overwrite: false,
+      previousValue: digit || "",
+    };
+  }
+
+  return {
+    ...state,
+    previousValue: `${state.previousValue}${digit || ""}`,
+  };
+}
+
+function reducer(currentState: State, { type, payload }: Action): State {
+  const state = currentState.error ? initialValue : currentState;
+
   switch (type) {
     case "CLEAR":
       return initialValue;
+
     case "ADD_DIGIT":
-      if (payload?.digit === "0" && state.previousValue === "0") {
-        return state;
+      return addDigitToState(state, payload?.digit);
+
+    case "SET_OPERATION": {
+      const result = state.currentValue ? evaluate(state) : state.previousValue;
+
+      if (result === null) {
+        return divisionByZeroState;
       }
-      if (payload?.digit === ".") {
-        return state.previousValue?.includes(".")
-          ? state
-          : {
-              ...state,
-              overwrite: false,
-              previousValue: `${state.previousValue}${payload?.digit}`,
-            };
-      }
-      if (state.overwrite || state.previousValue === "0") {
-        return {
-          ...state,
-          overwrite: false,
-          previousValue: payload?.digit || "",
-        };
-      }
+
       return {
         ...state,
-        previousValue: `${state.previousValue}${payload?.digit || ""}`,
-      };
-    case "SET_OPERATION":
-      if (state.currentValue) {
-        return {
-          ...state,
-          currentValue: evaluate(state),
-          operation: payload?.operation,
-          overwrite: true,
-          previousValue: evaluate(state),
-        };
-      }
-      return {
-        ...state,
-        currentValue: state.previousValue,
+        currentValue: result,
         operation: payload?.operation,
         overwrite: true,
+        previousValue: result,
       };
+    }
+
     case "PERCENTAGE":
       return {
         ...state,
         overwrite: true,
         previousValue: new Big(state.previousValue).div(100).toString(),
       };
+
     case "INVERT":
       return {
         ...state,
         overwrite: false,
         previousValue: (Number.parseFloat(state.previousValue) * -1).toString(),
       };
-    case "EVALUATE":
+
+    case "EVALUATE": {
       if (!(state.previousValue && state.currentValue && state.operation)) {
-        return state;
+        return currentState;
       }
+
+      const result = evaluate(state);
+
+      if (result === null) {
+        return divisionByZeroState;
+      }
+
       return {
         ...state,
         currentValue: state.overwrite
           ? state.currentValue
           : state.previousValue,
         overwrite: true,
-        previousValue: evaluate(state),
+        previousValue: result,
       };
+    }
+
     default:
-      return state;
+      return currentState;
   }
 }
 
@@ -87,22 +114,33 @@ function evaluate({
   operation,
   currentValue,
   overwrite,
-}: State) {
+}: State): string | null {
   const previous = Number.parseFloat(previousValue || "");
   const current = Number.parseFloat(currentValue || "");
+
   switch (operation) {
     case "+":
       return new Big(previous).plus(current).toString();
+
     case "-":
       return overwrite
         ? new Big(previous).minus(current).toString()
         : new Big(current).minus(previous).toString();
+
     case "×":
       return new Big(previous).mul(current).toString();
-    case "÷":
-      return overwrite
-        ? new Big(previous).div(current).toString()
-        : new Big(current).div(previous).toString();
+
+    case "÷": {
+      const divisor = overwrite ? current : previous;
+
+      if (divisor === 0) {
+        return null;
+      }
+
+      const dividend = overwrite ? previous : current;
+      return new Big(dividend).div(divisor).toString();
+    }
+
     default:
       throw new Error(`Unknown operation ${operation}`);
   }
@@ -154,9 +192,7 @@ export function useCalculator() {
           keys[e.key.toLowerCase() as Key]();
         }
       },
-      {
-        signal: controller.signal,
-      }
+      { signal: controller.signal }
     );
 
     return () => {

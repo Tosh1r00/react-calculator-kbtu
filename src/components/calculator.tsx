@@ -8,6 +8,7 @@ export function Calculator() {
   return (
     <div>
       <CalculatorHead value={state.previousValue} />
+      {state.error && <p role="alert">{state.error}</p>}
       <CalculatorBody dispatch={dispatch} state={state} />
     </div>
   );
